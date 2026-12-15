@@ -130,12 +130,15 @@ jobs:
       # ---- ключевое ускорение пересборок: кэш DerivedData ----
       # При повторном прогоне тех же исходников xcodebuild пропустит уже
       # скомпилированные модули и пересоберёт только изменившееся.
+      # Не включаем App.xcconfig в ключ: его правит sed на шаге "Номер и
+      # версия", иначе ключ менялся бы каждый прогон и кэш бы не срабатывал.
+      # Привязываем к раннеру, т.к. DerivedData непереносим между машинами.
       - name: Кэш DerivedData
         uses: actions/cache@v4
         with:
           path: build/DerivedData
-          key: deriveddata-${{ hashFiles('Project.swift', 'Workspace.swift', 'Tuist/Package.swift', 'Tuist/Package.resolved', 'Configs/App.xcconfig') }}
-          restore-keys: deriveddata-
+          key: deriveddata-${{ inputs.runner }}-${{ hashFiles('Project.swift', 'Workspace.swift', 'Tuist/Package.swift', 'Tuist/Package.resolved') }}
+          restore-keys: deriveddata-${{ inputs.runner }}-
 
       - name: Archive (без подписи)
         run: |
