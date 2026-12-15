@@ -15,9 +15,13 @@ on:
         description: "Ветка репозитория"
         default: develop
 
+# Только одна сборка за раз. cancel-in-progress отключён намеренно:
+# при повторном клике "Run workflow" НЕ убиваем уже идущий прогон и не
+# ставим новый в очередь заново (иначе раннер провижинится по новой и
+# статус снова висит "Queued" минутами).
 concurrency:
   group: forpda-ipa-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   TUIST_VERSION: "4.212.0"
