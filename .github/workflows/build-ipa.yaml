@@ -35,6 +35,9 @@ jobs:
           ls /Applications | grep -i xcode || true
           echo "--- выбранный Xcode ---"
           xcodebuild -version
+          echo "--- ядра / память ---"
+          sysctl -n hw.ncpu
+          sysctl -n hw.memsize | awk '{printf "%.1f GB\n", $1/1073741824}'
           df -h /
 
       - uses: actions/checkout@v4
@@ -62,11 +65,19 @@ jobs:
           xcrun simctl delete unavailable 2>/dev/null || true
           df -h /
 
-      # ---- ключевое исправление -------------------------------------------
+      # ---- кэш Tuist CLI: не качаем/распаковываем заново каждый прогон ----
+      - name: Кэш Tuist CLI
+        id: tuist-cli-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tuist-cli
+          key: tuist-cli-${{ env.TUIST_VERSION }}
+
       - name: Установить Tuist ${{ env.TUIST_VERSION }}
+        if: steps.tuist-cli-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          INSTALL_DIR="$HOME/tuist-cli"
+          INSTALL_DIR="${{ runner.temp }}/tuist-cli"
           mkdir -p "$INSTALL_DIR"
           URL="https://github.com/tuist/tuist/releases/download/${TUIST_VERSION}/tuist.zip"
           echo "Скачиваю $URL (официальный инсталлятор install.tuist.io отдаёт Cloudflare-челлендж)"
@@ -75,8 +86,10 @@ jobs:
           unzip -oq /tmp/tuist.zip -d "$INSTALL_DIR"
           chmod +x "$INSTALL_DIR/tuist"
           xattr -dr com.apple.quarantine "$INSTALL_DIR" 2>/dev/null || true
-          echo "$INSTALL_DIR" >> $GITHUB_PATH
           "$INSTALL_DIR/tuist" version
+
+      - name: Добавить Tuist в PATH
+        run: echo "${{ runner.temp }}/tuist-cli" >> $GITHUB_PATH
 
       - name: Номер и версия сборки
         run: |
@@ -87,12 +100,13 @@ jobs:
           echo "VERSION=$VERSION" >> $GITHUB_ENV
           echo "Собираю $VERSION ($BUILD_NUMBER)"
 
+      # ---- кэш SPM-зависимостей (исправлен путь, добавлен ~/.tuist) ----
       - name: Кэш SPM-зависимостей
         uses: actions/cache@v4
         with:
           path: |
             Tuist/.build
-            Tuist/.build-\(cache\)
+            ~/.tuist
             ~/Library/Caches/org.swift.swiftpm
           key: spm-${{ hashFiles('Tuist/Package.resolved') }}
           restore-keys: spm-
@@ -113,10 +127,23 @@ jobs:
           # без аккаунта Tuist — чтобы не пытался тянуть удалённый кэш
           TUIST_CONFIG_CACHE_PROFILE: none
 
+      # ---- ключевое ускорение пересборок: кэш DerivedData ----
+      # При повторном прогоне тех же исходников xcodebuild пропустит уже
+      # скомпилированные модули и пересоберёт только изменившееся.
+      - name: Кэш DerivedData
+        uses: actions/cache@v4
+        with:
+          path: build/DerivedData
+          key: deriveddata-${{ hashFiles('Project.swift', 'Workspace.swift', 'Tuist/Package.swift', 'Tuist/Package.resolved', 'Configs/App.xcconfig') }}
+          restore-keys: deriveddata-
+
       - name: Archive (без подписи)
         run: |
           set -euo pipefail
           mkdir -p build
+          # задействуем все ядра раннера (было жёстко -jobs 3 — главный тормоз)
+          NPROC=$(sysctl -n hw.ncpu)
+          echo "Параллельных задач компиляции: $NPROC"
           set +e
           xcodebuild archive \
             -workspace ForPDA.xcworkspace -scheme ForPDA \
@@ -125,7 +152,8 @@ jobs:
             -archivePath build/ForPDA.xcarchive \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            -jobs 3 \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            -jobs "$NPROC" \
             > build/xcodebuild-archive.log 2>&1
           build_status=$?
           set -e
