@@ -13,7 +13,7 @@ on:
           - macos-15
       branch:
         description: "Ветка репозитория"
-        default: new
+        default: develop
 
 concurrency:
   group: forpda-ipa-${{ github.ref }}
@@ -39,7 +39,7 @@ jobs:
 
       - uses: actions/checkout@v4
         with:
-          repository: SenseiDEV-Linux/ForPDA-Project
+          repository: MIUI-Kernel/For4PDA
           ref: ${{ inputs.branch }}
           fetch-depth: 0
 
