@@ -41,12 +41,6 @@ public struct QMSFeature: Reducer, Sendable {
 
     private enum CancelID: Hashable {
         case deleteConfirmationDelay
-        case partnerActivityTimeout
-    }
-    
-    public enum PartnerActivity: Equatable, Sendable {
-        case typing
-        case uploading
     }
     
     // MARK: - State
@@ -81,7 +75,6 @@ public struct QMSFeature: Reducer, Sendable {
         var isLoadingMore = false
         var isSending = false
         var isUploading = false
-        var partnerActivity: PartnerActivity?
         
         var draftText = ""
         var draftSnapshot = ""
@@ -167,8 +160,6 @@ public struct QMSFeature: Reducer, Sendable {
             case imageFilesPrepared(Result<[URL], any Error>)
             case messageSent([Int])
             case messageSendError(any Error)
-            case partnerActivityReceived(PartnerActivity)
-            case partnerActivityCleared
         }
         
         case delegate(Delegate)
@@ -221,10 +212,7 @@ public struct QMSFeature: Reducer, Sendable {
                     },
                     .run { [chatId = state.chatId] send in
                         for await notification in notificationsClient.eventPublisher().values {
-                            if case let .qmsActivity(id, status) = notification, chatId == id {
-                                await send(.internal(.partnerActivityReceived(status == 1 ? .uploading : .typing)))
-                            } else if case let .qms(id) = notification, chatId == id {
-                                await send(.internal(.partnerActivityCleared))
+                            if case let .qms(id) = notification, chatId == id {
                                 await send(.internal(.loadChat))
                             }
                         }
@@ -664,18 +652,6 @@ public struct QMSFeature: Reducer, Sendable {
                 }
                 return .none
 
-            case let .internal(.partnerActivityReceived(activity)):
-                state.partnerActivity = activity
-                return .run { send in
-                    try? await Task.sleep(for: .seconds(6))
-                    await send(.internal(.partnerActivityCleared))
-                }
-                .cancellable(id: CancelID.partnerActivityTimeout, cancelInFlight: true)
-                
-            case .internal(.partnerActivityCleared):
-                state.partnerActivity = nil
-                return .cancel(id: CancelID.partnerActivityTimeout)
-                
             case .binding:
                 return .none
             }
