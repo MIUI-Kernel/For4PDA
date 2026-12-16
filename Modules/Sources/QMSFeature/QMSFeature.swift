@@ -82,7 +82,6 @@ public struct QMSFeature: Reducer, Sendable {
         var isSending = false
         var isUploading = false
         var partnerActivity: PartnerActivity?
-        var lastTypingPushDate: Date?
         
         var draftText = ""
         var draftSnapshot = ""
@@ -676,15 +675,6 @@ public struct QMSFeature: Reducer, Sendable {
             case .internal(.partnerActivityCleared):
                 state.partnerActivity = nil
                 return .cancel(id: CancelID.partnerActivityTimeout)
-                
-            case .binding(\.draftText):
-                guard !state.draftText.isEmpty, let partnerId = state.chat?.partnerId else { return .none }
-                let now = Date.now
-                if let last = state.lastTypingPushDate, now.timeIntervalSince(last) < 2 { return .none }
-                state.lastTypingPushDate = now
-                return .run { [dialogId = state.chatId] _ in
-                    try? await qmsClient.pushEvent(opponentId: partnerId, dialogId: dialogId, statusCode: 0)
-                }
                 
             case .binding:
                 return .none
